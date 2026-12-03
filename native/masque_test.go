@@ -36,7 +36,15 @@ func TestMasqueIndependent(t *testing.T) {
 	for _, mode := range []string{"ip", "udp"} {
 		t.Run(mode, func(t *testing.T) {
 			_, c := masquePair(t, mode)
+			client := c.masqueClients["proxy"]
+			stale := expiredTestQUIC(t, c.ctx)
+			session := &masqueSession{version: 3, q: stale, ctx: stale.ctx, done: stale.done}
+			client.session = session
+			if mode == "ip" {
+				client.ip.Store(&masqueIP{flow: &masqueFlow{session: session}})
+			}
 			assertTCP(t, c)
+			requireExpiredQUICDiscarded(t, stale)
 			assertUDPSizes(t, c, []int{0, 1, 511, 4096, 60000})
 			c.resetNetworkTransports()
 			assertTCP(t, c)

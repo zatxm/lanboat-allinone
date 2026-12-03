@@ -29,6 +29,8 @@ func TestDNSQUICIndependent(t *testing.T) {
 				t.Fatal(e)
 			}
 			defer r.Close()
+			stale := expiredTestQUIC(t, r.ctx)
+			r.quicDNS["dns"].conn = stale
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			var wg sync.WaitGroup
@@ -44,6 +46,7 @@ func TestDNSQUICIndependent(t *testing.T) {
 				}()
 			}
 			wg.Wait()
+			requireExpiredQUICDiscarded(t, stale)
 			server.mu.Lock()
 			l := server.quicListeners["dns"]
 			l.mu.Lock()

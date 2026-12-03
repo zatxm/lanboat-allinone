@@ -60,12 +60,10 @@ func (p *quicProxyClient) session(ctx context.Context) (*quicProxySession, error
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if s := p.current; s != nil {
-		select {
-		case <-s.conn.done:
-			p.current = nil
-		default:
+		if s.conn.tryReuse() {
 			return s, nil
 		}
+		p.current = nil
 	}
 	raw, e := p.runtime.hysteriaEndpoint(ctx, p.outbound)
 	if e != nil {

@@ -1,30 +1,73 @@
 #!/usr/bin/env bash
 set -euo pipefail
+umask 022
 cd "$(dirname "$0")/.."
 
-target_os=${1:?usage: package-release.sh OS ARCH}
-target_arch=${2:?usage: package-release.sh OS ARCH}
-case "$target_os/$target_arch" in
-  linux/amd64|linux/arm64|windows/amd64|windows/arm64|darwin/amd64|darwin/arm64) ;;
-  *) echo "Unsupported release target: $target_os/$target_arch" >&2; exit 1 ;;
+target=${1:?usage: package-release.sh OS ARCH VERSION [OUT]}
+arch=${2:?architecture}
+version=${3:?version}
+out=${4:-dist}
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+case "$arch" in
+  amd64) machine=x86_64 ;;
+  arm64) machine=aarch64 ;;
+  *) echo "Unsupported architecture: $arch" >&2; exit 2 ;;
 esac
 
-mkdir -p dist
-payload=$(mktemp -d)
-trap 'rm -rf "$payload"' EXIT
-binary=lanboat-allinone-${target_os/darwin/macos}-$target_arch
-if [[ $target_os == windows ]]; then binary+=.exe; fi
-CGO_ENABLED=0 GOOS="$target_os" GOARCH="$target_arch" \
-  go build -mod=readonly -trimpath -buildvcs=false -ldflags '-s -w -buildid=' \
-  -o "$payload/$binary" ./cmd/lanboat-allinone
+mkdir -p "$out"
+out=$(cd "$out" && pwd)
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+name=lanboat-allinone
+case "$target" in
+  linux) binary="$stage/root/usr/bin/$name"; docs="$stage/root/usr/share/doc/$name" ;;
+  darwin) binary="$stage/root/usr/local/bin/$name"; docs="$stage/root/usr/local/share/doc/$name" ;;
+  windows) binary="$stage/$name.exe"; docs="$stage/doc" ;;
+  *) echo "Unsupported operating system: $target" >&2; exit 2 ;;
+esac
 
-if [[ $target_os == darwin ]]; then
-  echo 'UPX disables modern macOS support; publishing the stripped native Mach-O executable.'
-else
-  upx -9 -q "$payload/$binary"
-  upx -t -q "$payload/$binary"
-fi
+mkdir -p "$(dirname "$binary")" "$docs"
+install -m644 LICENSE README.md README.en.md examples/independent-{client,server,tun}.json "$docs"
+GOWORK=off CGO_ENABLED=0 GOOS="$target" GOARCH="$arch" go build -mod=readonly \
+  -trimpath -buildvcs=false -ldflags "-s -w -buildid= -X github.com/zatxm/lanboat-allinone/v26/internal/nativecmd.version=$version" \
+  -o "$binary" ./cmd/lanboat-allinone
 
-mv "$payload/$binary" "dist/$binary"
-(cd dist; sha256sum "$binary" > "$binary.sha256")
-echo "$PWD/dist/$binary"
+case "$target" in
+  linux)
+    mkdir "$stage/root/DEBIAN"
+    cat > "$stage/root/DEBIAN/control" <<EOF
+Package: $name
+Version: $version
+Architecture: $arch
+Maintainer: zatxm <zatxm120@gmail.com>
+Section: net
+Priority: optional
+Homepage: https://github.com/zatxm/lanboat-allinone
+Description: Multiprotocol network client and server with TUN, DNS and routing
+EOF
+    dpkg-deb --root-owner-group --build "$stage/root" "$out/${name}_${version}_$arch.deb"
+    export ARCH=$arch LANBOAT_VERSION=$version
+    cp packaging/linux/nfpm.yaml "$stage/root/"
+    (
+      cd "$stage/root"
+      nfpm package --config nfpm.yaml --packager rpm --target "$out/$name-$version-1.$machine.rpm"
+      nfpm package --config nfpm.yaml --packager archlinux --target "$out/$name-$version-1-$machine.pkg.tar.zst"
+    )
+    portable="$name-$version-linux-$arch"
+    mv "$stage/root/usr" "$stage/$portable"
+    tar --owner=0 --group=0 -czf "$out/$portable.tar.gz" -C "$stage" "$portable"
+    ;;
+  windows)
+    curl -fsSL --retry 3 https://www.wintun.net/builds/wintun-0.14.1.zip -o "$stage/wintun.zip"
+    echo "07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51  $stage/wintun.zip" | sha256sum -c -
+    unzip -p "$stage/wintun.zip" "wintun/bin/$arch/wintun.dll" > "$stage/wintun.dll"
+    unzip -p "$stage/wintun.zip" wintun/LICENSE.txt > "$docs/Wintun-LICENSE.txt"
+    makensis -NOCD -V2 "-DVERSION=$version" "-DPAYLOAD=$stage" \
+      "-DOUTPUT=$out/$name-$version-windows-$arch-setup.exe" packaging/windows/setup.nsi
+    ;;
+  darwin)
+    codesign --force --sign - "$binary"
+    pkgbuild --root "$stage/root" --install-location / --ownership recommended \
+      --identifier io.github.zatxm.lanboat-allinone --version "$version" "$out/$name-$version-macos-$arch.pkg"
+    ;;
+esac

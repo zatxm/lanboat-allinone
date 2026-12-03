@@ -46,6 +46,18 @@ func (c *quicConn) idleDuration() time.Duration {
 	return idle
 }
 
+// Wall time catches sessions that expired while the local idle timer was suspended.
+func (c *quicConn) tryReuse() bool {
+	if c.ctx.Err() != nil {
+		return false
+	}
+	if time.Now().UnixNano()-c.lastPeerPacket.Load() < int64(c.idleDuration()) {
+		return true
+	}
+	c.cancel()
+	return false
+}
+
 func (c *quicConn) keepAliveDuration() time.Duration {
 	return min(c.keepAlive, c.idleDuration()/2)
 }

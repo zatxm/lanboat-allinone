@@ -18,14 +18,10 @@ func (e *xHTTPEntry) h3Session(ctx context.Context) (*quicConn, error) {
 	if e.closed {
 		return nil, io.ErrClosedPipe
 	}
-	if q := e.quic; q != nil {
-		select {
-		case <-q.done:
-			e.quic = nil
-		default:
-			return q, nil
-		}
+	if q := e.quic; q != nil && q.tryReuse() {
+		return q, nil
 	}
+	e.quic = nil
 	p := e.pool
 	raw, err := p.r.endpoint(ctx, p.o, "udp")
 	if err != nil {

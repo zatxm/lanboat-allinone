@@ -23,6 +23,11 @@ type trustH3Conn struct {
 	decodeTrailers func([]byte) error
 }
 
+func trustStreamReusable(conn net.Conn) bool {
+	h3, ok := conn.(*trustH3Conn)
+	return !ok || h3.quicStream.conn.tryReuse()
+}
+
 func (c *trustH3Conn) Read(b []byte) (int, error) {
 	if len(b) == 0 {
 		return 0, nil
@@ -98,23 +103,18 @@ func (c *trustH3Conn) Write(b []byte) (int, error) {
 func (c *trustClient) h3Session(ctx context.Context) (*quicConn, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if q := c.quic; q != nil {
-		select {
-		case <-q.done:
-			c.quic = nil
-		default:
-			draining := false
-			if c.outbound.Type == "naive" && c.naiveH3 != nil {
-				c.naiveH3.mu.Lock()
-				draining = c.naiveH3.draining
-				c.naiveH3.mu.Unlock()
-			}
-			if !draining {
-				return q, nil
-			}
-			c.quic = nil
+	if q := c.quic; q != nil && q.tryReuse() {
+		draining := false
+		if c.outbound.Type == "naive" && c.naiveH3 != nil {
+			c.naiveH3.mu.Lock()
+			draining = c.naiveH3.draining
+			c.naiveH3.mu.Unlock()
+		}
+		if !draining {
+			return q, nil
 		}
 	}
+	c.quic = nil
 	if c.outbound.Type == "naive" && len(c.naiveH3Sessions) >= 8 {
 		return nil, errors.New("too many draining Naive HTTP3 sessions")
 	}

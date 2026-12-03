@@ -79,43 +79,36 @@ func (p *quicTransportClient) session(ctx context.Context) (*quicConn, error) {
 	if err := p.runtime.ctx.Err(); err != nil {
 		return nil, err
 	}
-	q := p.conn
-	if q != nil {
-		select {
-		case <-q.done:
-			q = nil
-		default:
-		}
+	if q := p.conn; q != nil && q.tryReuse() {
+		return q, nil
 	}
-	if q == nil {
-		var err error
-		q, err = p.connect(ctx)
-		if err != nil {
-			return nil, err
+	p.conn = nil
+	q, err := p.connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	go func() {
+		if p.outbound.plugin != nil && p.outbound.plugin.hy2 {
+			receiveHY2TransportStreams(q)
+			return
 		}
-		go func() {
-			if p.outbound.plugin != nil && p.outbound.plugin.hy2 {
-				receiveHY2TransportStreams(q)
+		defer q.Close()
+		for {
+			s, err := q.AcceptStream(q.ctx)
+			if err != nil {
 				return
 			}
-			defer q.Close()
-			for {
-				s, err := q.AcceptStream(q.ctx)
-				if err != nil {
-					return
-				}
-				s.Close()
-			}
-		}()
-		if plugin := p.outbound.plugin; plugin != nil && plugin.hy2 {
-			session := quicProxySession{conn: q}
-			if err = session.authenticateHY2(ctx, Outbound{Password: plugin.password}); err != nil {
-				q.Close()
-				return nil, err
-			}
+			s.Close()
 		}
-		p.conn = q
+	}()
+	if plugin := p.outbound.plugin; plugin != nil && plugin.hy2 {
+		session := quicProxySession{conn: q}
+		if err = session.authenticateHY2(ctx, Outbound{Password: plugin.password}); err != nil {
+			q.Close()
+			return nil, err
+		}
 	}
+	p.conn = q
 	return q, nil
 }
 

@@ -387,6 +387,64 @@ func TestQUICProxyIndependent(t *testing.T) {
 		})
 	}
 }
+func expiredTestQUIC(t *testing.T, parent context.Context) *quicConn {
+	ctx, cancel := context.WithCancel(parent)
+	t.Cleanup(cancel)
+	stale := &quicConn{ctx: ctx, cancel: cancel, done: make(chan struct{}), idleTimeout: time.Minute, peer: quicPeerParams{idle: 30 * time.Second}}
+	// Simulate a peer that timed out while the client's timer stayed asleep.
+	stale.lastPeerPacket.Store(time.Now().Add(-31 * time.Second).UnixNano())
+	go func() {
+		<-ctx.Done()
+		close(stale.done)
+	}()
+	return stale
+}
+
+func requireExpiredQUICDiscarded(t *testing.T, stale *quicConn) {
+	t.Helper()
+	if stale.ctx.Err() != context.Canceled {
+		t.Fatal("expired QUIC session was not discarded")
+	}
+}
+
+func TestQUICProxyReplacesSessionExpiredDuringSuspend(t *testing.T) {
+	for _, mode := range []string{"hysteria", "hysteria2", "tuic", "tuic4", "juicity"} {
+		t.Run(mode, func(t *testing.T) {
+			in := Inbound{Type: mode, Tag: "server", Listen: "127.0.0.1", TLS: certificate(t), Users: []User{{UUID: testUUID, Password: "private"}}}
+			if mode == "tuic4" {
+				in.Type, in.Version = "tuic", "4"
+			}
+			if mode == "hysteria2" {
+				in.Users[0].UUID = ""
+			}
+			server := newTestRuntime(t, Config{Inbounds: []Inbound{in}, Outbounds: []Outbound{{Type: "direct", Tag: "direct"}}})
+			out := testOutbound(t, in, server.Address(in.Tag))
+			out.Version = in.Version
+			client := newTestRuntime(t, Config{Outbounds: []Outbound{out}})
+			proxy := client.quicClients[out.Tag]
+
+			stale := expiredTestQUIC(t, client.ctx)
+			proxy.current = newQUICProxySession(stale, out.Type)
+
+			ctx, stop := context.WithTimeout(context.Background(), 3*time.Second)
+			defer stop()
+			session, err := proxy.session(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if session.conn == stale {
+				t.Fatal("proxy reused the expired QUIC session")
+			}
+			requireExpiredQUICDiscarded(t, stale)
+			assertTCP(t, client)
+			assertUDPSizes(t, client, []int{511})
+			if reused, err := proxy.session(ctx); err != nil || reused != session {
+				t.Fatal("healthy replacement session was not reused", err)
+			}
+		})
+	}
+}
+
 func TestQUICProxyReference(t *testing.T) {
 	for _, mode := range []string{"hysteria", "hysteria-xplus", "hysteria2", "hysteria2-salamander", "tuic", "tuic-quic"} {
 		kind := strings.Split(mode, "-")[0]

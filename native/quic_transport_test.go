@@ -19,7 +19,10 @@ func TestQUICTransportIndependent(t *testing.T) {
 			out := testOutbound(t, in, s.Address("server"))
 			out.Transport = in.Transport
 			c := newTestRuntime(t, Config{Outbounds: []Outbound{out}})
+			stale := expiredTestQUIC(t, c.ctx)
+			c.quicTransports[out.Tag].conn = stale
 			assertTCP(t, c)
+			requireExpiredQUICDiscarded(t, stale)
 			if kind == "shadowsocks" {
 				if conn, err := c.Dial(context.Background(), "udp", echoUDP(t)); err == nil {
 					conn.Close()

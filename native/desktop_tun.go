@@ -97,6 +97,10 @@ func (r *Runtime) attachDesktopTUN(in Inbound, a *desktopTUNAttachment) (*tunTun
 		return nil, errors.New("invalid desktop TUN attachment")
 	}
 	t := &tunTunnel{runtime: r, in: in, name: a.info.Name, mark: a.info.Mark, device: a.device}
+	// A VPN service can report changes to the network outside its tunnel.
+	if dev, ok := a.device.(interface{ NetworkChanges() <-chan struct{} }); ok {
+		t.underlayChanges = dev.NetworkChanges()
+	}
 	for _, value := range tunAddresses(in) {
 		prefix, _ := netip.ParsePrefix(value)
 		t.addLocal(prefix.Addr())

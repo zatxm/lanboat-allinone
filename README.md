@@ -16,15 +16,18 @@
 
 ## 安装
 
-从[Releases](https://github.com/zatxm/lanboat-allinone/releases)下载对应系统与架构的可执行文件，无需解压：
+从[GitHub Releases](https://github.com/zatxm/lanboat-allinone/releases)下载与你的系统和架构匹配的安装包。
 
-| 系统 | 架构 | 文件 |
-| --- | --- | --- |
-| Windows | amd64、arm64 | `.exe`可执行文件 |
-| Linux | amd64、arm64 | 原生可执行文件 |
-| macOS | Intel amd64、Apple Silicon arm64 | 原生可执行文件 |
+| 系统 | 安装包 |
+| --- | --- |
+| Ubuntu、Debian、Linux Mint | `.deb` |
+| Fedora、openSUSE | `.rpm` |
+| Arch Linux及衍生版 | `.pkg.tar.zst` |
+| 其他Linux发行版 | `-linux-…tar.gz` |
+| Windows | `-windows-…-setup.exe` |
+| macOS | `-macos-….pkg` |
 
-[下载、校验和运行说明](docs/releases.md)。Linux/macOS下载后需先执行`chmod +x 文件名`，然后按配置启动。
+各平台提供amd64和arm64版本。安装和校验方法见[下载与运行](docs/releases.md)。
 
 也可使用Go1.27.4或更新版本从源码构建：
 
@@ -45,12 +48,14 @@ Linux是当前主要验证平台。Windows和macOS的TUN权限、驱动及系统
 
 ## 作为客户端
 
+以下示例使用安装后的命令。Windows请在安装目录运行`.\lanboat-allinone.exe`。
+
 复制[客户端示例](examples/independent-client.json)，填写自己的服务器地址、端口和密码：
 
 ```bash
 cp examples/independent-client.json client.json
-./build/lanboat-allinone check -c client.json
-./build/lanboat-allinone client -c client.json
+lanboat-allinone check -c client.json
+lanboat-allinone client -c client.json
 ```
 
 示例在`127.0.0.1:1080`提供SOCKS5和HTTP代理。运行后，在浏览器或其他应用中将代理地址设置为`127.0.0.1`、端口设置为`1080`。
@@ -63,8 +68,8 @@ cp examples/independent-client.json client.json
 
 ```bash
 cp examples/independent-server.json server.json
-./build/lanboat-allinone check -c server.json
-./build/lanboat-allinone server -c server.json
+lanboat-allinone check -c server.json
+lanboat-allinone server -c server.json
 ```
 
 示例默认只监听本机。远程连接时，将`listen`改为服务器实际地址或`0.0.0.0`，在防火墙放行对应TCP/UDP端口，并将示例密码替换为自己的随机密码。

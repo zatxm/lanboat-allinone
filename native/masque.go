@@ -146,13 +146,11 @@ func (c *masqueClient) reset() {
 }
 func (c *masqueClient) ensure(ctx context.Context, version int) (*masqueSession, error) {
 	if m := c.session; m != nil {
-		select {
-		case <-m.done:
-			c.session = nil
-			c.ip.Store(nil)
-		default:
+		if m.ctx.Err() == nil && (m.q == nil || m.q.tryReuse()) {
 			return m, nil
 		}
+		c.session = nil
+		c.ip.Store(nil)
 	}
 	if version == 1 || version == 2 {
 		m := newMasqueHTTPSession(c.runtime.ctx)
@@ -307,7 +305,7 @@ func (c *masqueClient) ipSessionMode(ctx context.Context, background bool) (*mas
 		}
 	}
 	p := c.ip.Load()
-	if p == nil || p.flow.isClosed() {
+	if p == nil || p.flow.isClosed() || p.flow.session.q != nil && !p.flow.session.q.tryReuse() {
 		f, e := c.openSession(ctx, "connect-ip", c.outbound.path(), portAddress(c.outbound.Server, c.outbound.ServerPort))
 		if e != nil {
 			c.mu.Unlock()

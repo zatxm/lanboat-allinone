@@ -30,7 +30,15 @@ func TestNaiveIndependent(t *testing.T) {
 	for _, quic := range []bool{false, true} {
 		t.Run(fmt.Sprint("quic=", quic), func(t *testing.T) {
 			_, client := naivePair(t, quic)
+			var stale *quicConn
+			if quic {
+				stale = expiredTestQUIC(t, client.ctx)
+				client.trustClients["proxy"].quic = stale
+			}
 			assertTCP(t, client)
+			if quic {
+				requireExpiredQUICDiscarded(t, stale)
+			}
 			assertUDPSizes(t, client, []int{0, 1, 511, 4096, 60000, 65507})
 			client.resetNetworkTransports()
 			assertTCP(t, client)

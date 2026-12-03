@@ -52,6 +52,10 @@ func (c *trustClient) exchangeICMP(ctx context.Context, destination netip.Addr, 
 		case <-m.done:
 			m = nil
 		default:
+			if !trustStreamReusable(m.conn) {
+				m.close()
+				m = nil
+			}
 		}
 	}
 	if m == nil {

@@ -47,6 +47,35 @@ func TestTrustTunnelIndependent(t *testing.T) {
 		})
 	}
 }
+
+func TestTrustTunnelQUICReplacesExpiredStreams(t *testing.T) {
+	_, runtime := trustPairWithRoute(t, 3, Route{Rules: []Rule{{Network: []string{"icmp"}, Action: "reject", Method: "reply"}}})
+	client := runtime.trustClients["proxy"]
+	stale := expiredTestQUIC(t, runtime.ctx)
+	client.quic = stale
+	client.udp = &trustUDPMux{conn: &trustH3Conn{quicStream: newQUICStream(stale, 0)}, done: make(chan struct{})}
+	staleUDP := client.udp
+	assertUDPSizes(t, runtime, []int{511})
+	requireExpiredQUICDiscarded(t, stale)
+	if client.udp == staleUDP {
+		t.Fatal("expired UDP stream was reused")
+	}
+
+	stale = expiredTestQUIC(t, runtime.ctx)
+	client.icmp = &trustICMPMux{conn: &trustH3Conn{quicStream: newQUICStream(stale, 0)}, done: make(chan struct{})}
+	staleICMP := client.icmp
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	reply, err := client.exchangeICMP(ctx, netip.MustParseAddr("192.0.2.1"), []byte{8, 0, 0, 0, 0, 7, 0, 19, 42}, 63)
+	if err != nil || len(reply.data) == 0 || reply.data[0] != 0 {
+		t.Fatal("ICMP exchange on replacement stream", reply, err)
+	}
+	requireExpiredQUICDiscarded(t, stale)
+	if client.icmp == staleICMP {
+		t.Fatal("expired ICMP stream was reused")
+	}
+}
+
 func TestTrustTunnelUDPIsolation(t *testing.T) {
 	for _, v := range []int{2, 3} {
 		t.Run(fmt.Sprint(v), func(t *testing.T) {

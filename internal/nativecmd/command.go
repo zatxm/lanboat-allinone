@@ -12,6 +12,9 @@ import (
 	"github.com/zatxm/lanboat-allinone/v26/native"
 )
 
+// Release packages set the command version to match the installed package.
+var version = native.Version
+
 // Execute is shared by the standalone command and command-line integration tests.
 func Execute(ctx context.Context, args []string, out io.Writer) error {
 	if handled, err := native.RunNetworkNamespaceWorker(args); handled {
@@ -73,7 +76,7 @@ func Execute(ctx context.Context, args []string, out io.Writer) error {
 	case "rule-set":
 		return executeRuleSet(args[1:], out)
 	case "version":
-		_, err := fmt.Fprintln(out, "lanboat-allinone "+native.Version)
+		_, err := fmt.Fprintln(out, "lanboat-allinone "+version)
 		return err
 	case "protocols":
 		return json.NewEncoder(out).Encode([]map[string]any{

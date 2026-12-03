@@ -1,31 +1,35 @@
-name: Build release binaries
+name: Release installers
 
 on:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Version tag to use for installer verification (vX.Y.Z)
+        type: string
+        required: true
 
 permissions:
   contents: read
 
+env:
+  GOWORK: 'off'
+  RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name }}
+
 concurrency:
-  group: release-${{ github.event.release.tag_name }}
+  group: installers-${{ github.event_name }}-${{ inputs.tag || github.event.release.tag_name }}
   cancel-in-progress: false
 
 jobs:
-  build:
-    name: Build ${{ matrix.goos == 'darwin' && 'macOS' || matrix.goos }}/${{ matrix.goarch }}
+  windows-installer:
+    name: Build Windows installer/${{ matrix.arch }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {goos: linux, goarch: amd64}
-          - {goos: linux, goarch: arm64}
-          - {goos: windows, goarch: amd64}
-          - {goos: windows, goarch: arm64}
-          - {goos: darwin, goarch: amd64}
-          - {goos: darwin, goarch: arm64}
+        arch: [amd64, arm64]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -33,47 +37,30 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-          cache-dependency-path: go.sum
-      - name: Install verified UPX5.3.0
-        if: matrix.goos != 'darwin'
-        shell: bash
-        run: |
-          set -euo pipefail
-          curl --fail --location --retry 3 https://github.com/upx/upx/releases/download/v5.3.0/upx-5.3.0-amd64_linux.tar.xz -o "$RUNNER_TEMP/upx.tar.xz"
-          echo '79cea8a50b6fa102d10c7b79a419cd77dead3cc2d78661de2dc5e5815dc505c1  '"$RUNNER_TEMP/upx.tar.xz" | sha256sum --check
-          tar -xJf "$RUNNER_TEMP/upx.tar.xz" -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/upx-5.3.0-amd64_linux" >> "$GITHUB_PATH"
-      - name: Build and compress
-        id: binary
+      - name: Install NSIS
+        run: sudo apt-get update -qq && sudo apt-get install -y nsis
+      - name: Build installer
         env:
-          TARGET_OS: ${{ matrix.goos }}
-          TARGET_ARCH: ${{ matrix.goarch }}
+          ARCH: ${{ matrix.arch }}
         run: |
-          bash scripts/package-release.sh "$TARGET_OS" "$TARGET_ARCH"
-          binary="dist/lanboat-allinone-${TARGET_OS/darwin/macos}-$TARGET_ARCH"
-          if [[ $TARGET_OS == windows ]]; then binary+=.exe; fi
-          echo "path=$binary" >> "$GITHUB_OUTPUT"
+          [[ "$RELEASE_TAG" == v* ]]
+          bash scripts/package-release.sh windows "$ARCH" "${RELEASE_TAG#v}" build/setup
       - uses: actions/upload-artifact@v7
         with:
-          path: ${{ steps.binary.outputs.path }}
-          archive: false
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v7
-        with:
-          path: ${{ steps.binary.outputs.path }}.sha256
-          archive: false
+          name: setup-windows-${{ matrix.arch }}
+          path: build/setup/*.exe
           if-no-files-found: error
 
   verify:
-    name: Run ${{ matrix.goos == 'darwin' && 'macOS' || matrix.goos }}/${{ matrix.goarch }}
-    needs: build
-    timeout-minutes: 20
+    name: Package and test ${{ matrix.goos == 'darwin' && 'macOS' || matrix.goos }}/${{ matrix.goarch }}
+    needs: windows-installer
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {runner: ubuntu-24.04, goos: linux, goarch: amd64}
-          - {runner: ubuntu-24.04-arm, goos: linux, goarch: arm64}
+          - {runner: ubuntu-24.04, goos: linux, goarch: amd64, nfpm_arch: x86_64, nfpm_sha: 2afaa5ffb5e3493402e31e7c67a5a1fb42133e3f66fc315ca0051934125561c7}
+          - {runner: ubuntu-24.04-arm, goos: linux, goarch: arm64, nfpm_arch: arm64, nfpm_sha: d4eee71839e92c68cbd3b101640bad32d2856fc551acae0635be9118e48c9d9c}
           - {runner: windows-2025, goos: windows, goarch: amd64}
           - {runner: windows-11-arm, goos: windows, goarch: arm64}
           - {runner: macos-15-intel, goos: darwin, goarch: amd64}
@@ -84,6 +71,8 @@ jobs:
         shell: bash
     env:
       CGO_ENABLED: '0'
+      TARGET_OS: ${{ matrix.goos }}
+      ARCH: ${{ matrix.goarch }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -92,38 +81,80 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
-      - uses: actions/download-artifact@v8
-        with:
-          name: lanboat-allinone-${{ matrix.goos == 'darwin' && 'macos' || matrix.goos }}-${{ matrix.goarch }}${{ matrix.goos == 'windows' && '.exe' || '' }}
-          skip-decompress: true
-          path: dist
-      - uses: actions/download-artifact@v8
-        with:
-          name: lanboat-allinone-${{ matrix.goos == 'darwin' && 'macos' || matrix.goos }}-${{ matrix.goarch }}${{ matrix.goos == 'windows' && '.exe' || '' }}.sha256
-          skip-decompress: true
-          path: dist
-      - name: Run the actual release executable
-        env:
-          TARGET_OS: ${{ matrix.goos }}
-          TARGET_ARCH: ${{ matrix.goarch }}
+      - name: Read release version
         run: |
-          binary="dist/lanboat-allinone-${TARGET_OS/darwin/macos}-$TARGET_ARCH"
-          if [[ $TARGET_OS == windows ]]; then binary+=.exe; fi
-          python tests/check-release.py "$binary"
+          [[ "$RELEASE_TAG" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]
+          echo "LANBOAT_VERSION=${BASH_REMATCH[1]}" >> "$GITHUB_ENV"
+      - name: Install verified Linux packaging tools
+        if: matrix.goos == 'linux'
+        env:
+          NFPM_ARCH: ${{ matrix.nfpm_arch }}
+          NFPM_SHA: ${{ matrix.nfpm_sha }}
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 "https://github.com/goreleaser/nfpm/releases/download/v2.49.0/nfpm_2.49.0_Linux_$NFPM_ARCH.tar.gz" -o nfpm.tar.gz
+          echo "$NFPM_SHA  nfpm.tar.gz" | sha256sum -c -
+          tar -xzf nfpm.tar.gz nfpm
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Build Linux or macOS installers
+        if: matrix.goos != 'windows'
+        run: bash scripts/package-release.sh "$TARGET_OS" "$ARCH" "$LANBOAT_VERSION" build/installers
+      - uses: actions/download-artifact@v8
+        if: matrix.goos == 'windows'
+        with:
+          name: setup-windows-${{ matrix.goarch }}
+          path: build/installers
+      - name: Test the Linux installers
+        if: matrix.goos == 'linux'
+        run: bash scripts/test-linux-installers.sh "$ARCH" "$LANBOAT_VERSION" build/installers
+      - name: Install and run the macOS package
+        if: matrix.goos == 'darwin'
+        run: |
+          if [[ $ARCH == amd64 ]]; then machine=x86_64; else machine=arm64; fi
+          [[ $(uname -m) == "$machine" ]]
+          sudo installer -pkg "build/installers/lanboat-allinone-$LANBOAT_VERSION-macos-$ARCH.pkg" -target /
+          installed=/usr/local/bin/lanboat-allinone
+          test "$(lipo -archs "$installed")" = "$machine"
+          codesign --verify --strict "$installed"
+          test -s /usr/local/share/doc/lanboat-allinone/independent-client.json
+          python tests/check-release.py "$installed" "$LANBOAT_VERSION"
+      - name: Install, run, and uninstall the Windows package
+        if: matrix.goos == 'windows'
+        shell: pwsh
+        run: |
+          $target = if ($env:ARCH -eq 'arm64') { 'Arm64' } else { 'X64' }
+          if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString() -ne $target) { throw 'Wrong runner architecture' }
+          $setup = (Resolve-Path "build/installers/lanboat-allinone-$env:LANBOAT_VERSION-windows-$env:ARCH-setup.exe").Path
+          $installed = Join-Path $env:RUNNER_TEMP 'Lanboat All-in-One test'
+          $p = Start-Process $setup -ArgumentList "/S /D=$installed" -Wait -PassThru
+          if ($p.ExitCode) { throw "Installer failed ($($p.ExitCode))" }
+          $binary = Join-Path $installed 'lanboat-allinone.exe'
+          $machine = if ($env:ARCH -eq 'arm64') { 0xAA64 } else { 0x8664 }
+          foreach ($file in @($binary, (Join-Path $installed 'wintun.dll'))) {
+            $bytes = [IO.File]::ReadAllBytes($file)
+            $pe = [BitConverter]::ToInt32($bytes, 0x3C)
+            if ([BitConverter]::ToUInt16($bytes, $pe + 4) -ne $machine) { throw "Wrong architecture for $file" }
+          }
+          if (!(Test-Path "$installed/lanboat-allinone-doc/independent-client.json")) { throw 'Missing example configuration' }
+          python tests/check-release.py "$binary" "$env:LANBOAT_VERSION"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Set-Content "$installed/test-config.json" '{}'
+          $p = Start-Process "$installed/Uninstall-Lanboat-Allinone.exe" -ArgumentList "/S _?=$installed" -Wait -PassThru
+          if ($p.ExitCode -or (Test-Path $binary) -or !(Test-Path "$installed/test-config.json")) { throw 'Uninstall or configuration retention failed' }
       - name: Native API, protocols, DNS and multiple listeners
         run: |
           set -euo pipefail
           mkdir -p build
           go test . -run '^TestIndependentPublicAPI$' -count=1 -timeout=3m
           go test ./internal/nativecmd -count=1 -timeout=3m
-          tests='^(TestIndependentProtocolMatrix|TestMultipleProtocolInbounds|TestShadowsocksCiphers|TestAuthenticationNeverFallsBack|TestVMessIndependentTCPUDP|TestQUICProxyIndependent|TestSSHIndependent|TestSnellIndependentTCPUDP|TestBrookRoundTrip|TestJuicityIndependent|TestNaiveIndependent|TestMieruIndependent|TestTrustTunnelIndependent|TestDNSListenersTCPUDP|TestDNSQUICIndependent|TestDNSQueryOwnership|TestDNSStreamSequentialFrames|TestDNSListenerShutdownCancelsQuery|TestDirectInboundMixedListeners|TestWireGuardNoiseAndReplay|TestUDPLargeDatagrams|TestQUICClockPrecision|TestQUICBBRReceiveBurstLoss)$'
+          tests='^(TestIndependentProtocolMatrix|TestMultipleProtocolInbounds|TestShadowsocksCiphers|TestAuthenticationNeverFallsBack|TestVMessIndependentTCPUDP|TestQUICProxyIndependent|TestQUICProxyReplacesSessionExpiredDuringSuspend|TestQUICTransportIndependent|TestXHTTPIndependent|TestMasqueIndependent|TestSSHIndependent|TestSnellIndependentTCPUDP|TestBrookRoundTrip|TestJuicityIndependent|TestNaiveIndependent|TestMieruIndependent|TestTrustTunnelIndependent|TestTrustTunnelQUICReplacesExpiredStreams|TestDNSListenersTCPUDP|TestDNSQUICIndependent|TestDNSQueryOwnership|TestDNSStreamSequentialFrames|TestDNSListenerShutdownCancelsQuery|TestDirectInboundMixedListeners|TestWireGuardNoiseAndReplay|TestUDPLargeDatagrams|TestQUICClockPrecision|TestQUICBBRReceiveBurstLoss)$'
           go test ./native -run "$tests" -count=1 -timeout=8m -json | tee build/native-tests.jsonl
           python - <<'PY'
           import json
           from pathlib import Path
           events = [json.loads(line) for line in Path('build/native-tests.jsonl').read_text().splitlines()]
           assert not any(e['Action'] in ('fail', 'skip') for e in events)
-          assert len({e['Test'] for e in events if e['Action'] == 'pass' and '/' not in e.get('Test', '') and 'Test' in e}) == 23
+          assert len({e['Test'] for e in events if e['Action'] == 'pass' and '/' not in e.get('Test', '') and 'Test' in e}) == 28
           PY
       - name: QUIC clock and transfer stability without retries
         run: |
@@ -135,35 +166,48 @@ jobs:
           name: native-tests-${{ matrix.goos }}-${{ matrix.goarch }}
           path: build/*-tests.jsonl
 
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installers-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: build/installers/
+          if-no-files-found: error
+
   tun:
     uses: ./.github/workflows/tun-platforms.yml
 
   publish:
-    name: Upload release binaries
-    needs: [build, verify, tun]
+    name: Upload release installers
+    if: github.event_name == 'release'
+    needs: [verify, tun]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v8
         with:
-          pattern: lanboat-allinone-*
+          pattern: installers-*
           path: dist
           merge-multiple: true
-          skip-decompress: true
-      - name: Attach binaries after every platform passes
+      - name: Attach tested installers and checksums
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
-        shell: bash
         run: |
           set -euo pipefail
-          for checksum in dist/*.sha256; do (cd dist; sha256sum --check "$(basename "$checksum")"); done
-          binaries=()
-          for binary in dist/lanboat-allinone-*; do
-            if [[ $binary != *.sha256 ]]; then binaries+=("$binary"); fi
+          cd dist
+          version=${RELEASE_TAG#v}
+          packages=()
+          for arch in amd64 arm64; do
+            if [[ $arch == amd64 ]]; then machine=x86_64; else machine=aarch64; fi
+            packages+=(
+              "lanboat-allinone_${version}_$arch.deb"
+              "lanboat-allinone-$version-1.$machine.rpm"
+              "lanboat-allinone-$version-1-$machine.pkg.tar.zst"
+              "lanboat-allinone-$version-linux-$arch.tar.gz"
+              "lanboat-allinone-$version-windows-$arch-setup.exe"
+              "lanboat-allinone-$version-macos-$arch.pkg"
+            )
           done
-          test "${#binaries[@]}" -eq 6
-          sha256sum "${binaries[@]}" | sed 's|  dist/|  |' > dist/SHA256SUMS
-          gh release upload "$RELEASE_TAG" dist/* --clobber
+          for package in "${packages[@]}"; do test -s "$package"; done
+          sha256sum "${packages[@]}" > SHA256SUMS
+          gh release upload "$RELEASE_TAG" "${packages[@]}" SHA256SUMS --clobber

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"io"
 	"net"
 	"net/netip"
@@ -15,7 +16,58 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"go.uber.org/zap"
 )
+
+type underlayTestDevice struct {
+	net.Conn
+	changes chan struct{}
+}
+
+func (d underlayTestDevice) NetworkChanges() <-chan struct{} { return d.changes }
+
+func TestTUNUnderlayChangeRebuildsSession(t *testing.T) {
+	in := testInbound(t, "hysteria2")
+	in.TLS = certificate(t)
+	in.Users = []User{{Password: "private"}}
+	server := newTestRuntime(t, Config{Inbounds: []Inbound{in}})
+	out := testOutbound(t, in, server.Address(in.Tag))
+	out.UUID = ""
+	config, err := json.Marshal(Config{
+		Inbounds:  []Inbound{{Type: "tun", Tag: "tun-in", Address: []string{"172.29.45.1/30"}, DNSMode: "disabled"}},
+		Outbounds: []Outbound{out},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tunnel, peer := net.Pipe()
+	defer peer.Close()
+	defer tunnel.Close()
+	device := underlayTestDevice{Conn: tunnel, changes: make(chan struct{}, 1)}
+	ctx := WithDesktopTUN(t.Context(), DesktopTUNInfo{Name: "test-tun"}, device, nil)
+	client, err := New(ctx, config, zap.NewNop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	if err = client.Start(); err != nil {
+		t.Fatal(err)
+	}
+	assertTCP(t, client)
+	proxy := client.quicClients[out.Tag]
+	proxy.mu.Lock()
+	old := proxy.current
+	proxy.mu.Unlock()
+	device.changes <- struct{}{}
+	select {
+	case <-old.conn.done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("old proxy session survived the network change")
+	}
+	assertTCP(t, client)
+	assertUDPSizes(t, client, []int{511})
+}
 
 func TestNativeTUNNamespace(t *testing.T) {
 	if os.Getenv("LANBOAT_TUN_CHILD") != "1" {

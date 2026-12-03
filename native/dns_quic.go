@@ -37,14 +37,10 @@ func (c *dnsQUICClient) close() {
 func (c *dnsQUICClient) session(ctx context.Context) (*quicConn, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if conn := c.conn; conn != nil {
-		select {
-		case <-conn.done:
-			c.conn = nil
-		default:
-			return conn, nil
-		}
+	if conn := c.conn; conn != nil && conn.tryReuse() {
+		return conn, nil
 	}
+	c.conn = nil
 	raw, e := c.resolver.dialDNS(ctx, c.server, "udp")
 	if e != nil {
 		return nil, e

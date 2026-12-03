@@ -163,6 +163,10 @@ func (c *trustClient) dialPacket(ctx context.Context, address string) (net.Conn,
 		case <-m.done:
 			m = nil
 		default:
+			if !trustStreamReusable(m.conn) {
+				m.close()
+				m = nil
+			}
 		}
 	}
 	if m == nil {

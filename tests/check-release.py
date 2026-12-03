@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the published executable through real client/server proxy traffic."""
+"""Check the installed command and exercise local client/server proxy traffic."""
 import importlib.util
 import hashlib
 import json
@@ -19,14 +19,18 @@ spec.loader.exec_module(core)
 
 def main():
     binary = Path(sys.argv[1]).resolve()
-    digest, name = Path(str(binary)+'.sha256').read_text().split()
-    assert name == binary.name and hashlib.sha256(binary.read_bytes()).hexdigest() == digest
-    if os.name != 'nt':
+    checksum = binary.with_suffix(binary.suffix + '.sha256')
+    if checksum.is_file():
+        digest, name = checksum.read_text().split()
+        assert name == binary.name and hashlib.sha256(binary.read_bytes()).hexdigest() == digest
+    if os.name != 'nt' and not os.access(binary, os.X_OK):
         binary.chmod(binary.stat().st_mode | 0o111)
     with tempfile.TemporaryDirectory(prefix='lanboat-release-check-') as folder:
         work = Path(folder)
-        version = subprocess.check_output([str(binary), 'version'], text=True)
+        version = subprocess.check_output([str(binary), 'version'], text=True).strip()
         assert version.startswith('lanboat-allinone '), version
+        if len(sys.argv) > 2:
+            assert version == 'lanboat-allinone ' + sys.argv[2], version
         protocols = json.loads(subprocess.check_output([str(binary), 'protocols'], text=True))
         assert any(p['type'] == 'shadowsocks' for p in protocols)
         for name in ('client', 'server'):

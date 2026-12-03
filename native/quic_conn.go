@@ -48,6 +48,7 @@ type quicSpace struct {
 type quicConn struct {
 	pmtu                                            *quicPMTU
 	sendMTU                                         atomic.Int64
+	lastPeerPacket                                  atomic.Int64
 	idleTimeout                                     time.Duration
 	streamWindow, connectionWindow                  uint64
 	keepAlive                                       time.Duration
@@ -125,6 +126,7 @@ func newQUICConn(ctx context.Context, cfg *tls.Config, local, remote net.Addr, c
 	now := quicNow()
 	minimum := max(1200, opt.initial)
 	c := &quicConn{keepAlive: 30 * time.Second, minInitial: minimum, ctx: child, cancel: cancel, local: local, remote: remote, pathRemote: remote, cid: append([]byte{}, cid...), dcid: append([]byte{}, dcid...), originalCID: append([]byte{}, odcid...), retryCID: append([]byte{}, retry...), server: server, send: send, cleanup: cleanup, ready: make(chan struct{}), done: make(chan struct{}), packets: make(chan quicDatagram, quicInboxPackets), ops: make(chan *quicOperation, 128), wake: make(chan struct{}, 1), accept: make(chan *quicStream, 128), datagrams: make(chan []byte, 128), streams: map[uint64]*quicStream{}, receiveMax: opt.connectionWindow, start: now, lastReceive: now, lastSend: now, handshakeDeadline: now.Add(15 * time.Second), srtt: 333 * time.Millisecond, rttvar: 166 * time.Millisecond, cwnd: 10 * quicMSS, ssthresh: 4 << 20}
+	c.lastPeerPacket.Store(now.UnixNano())
 	c.idleTimeout, c.streamWindow, c.connectionWindow = opt.idleTimeout, opt.streamWindow, opt.connectionWindow
 	if opt.discoverMTU {
 		c.pmtu = &quicPMTU{upper: 1472, next: now.Add(200 * time.Millisecond)}
@@ -799,6 +801,9 @@ func (c *quicConn) handleDatagram(packet []byte) error {
 			c.phaseFirstPN = space.nextPN
 		}
 		c.lastReceive = quicNow()
+		if !c.server {
+			c.lastPeerPacket.Store(time.Now().UnixNano())
+		}
 		if !c.server && header.level == 0 && len(c.retryCID) == 0 && len(header.scid) > 0 {
 			c.dcid = append(c.dcid[:0], header.scid...)
 			c.peerCIDs[0] = quicPeerCID{id: append([]byte{}, header.scid...)}

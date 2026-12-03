@@ -45,7 +45,20 @@ func TestXHTTPIndependent(t *testing.T) {
 		for _, mode := range []string{"auto", "packet-up", "stream-up", "stream-one"} {
 			t.Run(strconv.Itoa(version)+"/"+mode, func(t *testing.T) {
 				_, c := xhttpPair(t, "vless", mode, version, XHTTPOptions{})
+				var stale *quicConn
+				if version == 3 {
+					entry, err := c.xhttpClients["proxy"].up.acquire(t.Context())
+					if err != nil {
+						t.Fatal(err)
+					}
+					stale = expiredTestQUIC(t, c.ctx)
+					entry.quic = stale
+					entry.release()
+				}
 				assertTCP(t, c)
+				if version == 3 {
+					requireExpiredQUICDiscarded(t, stale)
+				}
 				assertUDPSizes(t, c, []int{0, 1, 511, 4096, 60000})
 				c.resetNetworkTransports()
 				assertTCP(t, c)

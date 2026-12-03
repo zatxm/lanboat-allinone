@@ -1,0 +1,19 @@
+name: lanboat-allinone
+arch: ${ARCH}
+version: ${LANBOAT_VERSION}
+version_schema: none
+release: "1"
+description: Multiprotocol network client and server with TUN, DNS and routing
+homepage: https://github.com/zatxm/lanboat-allinone
+maintainer: zatxm <zatxm120@gmail.com>
+license: GPL-3.0-or-later
+rpm:
+  compression: xz
+contents:
+  - src: usr/bin/lanboat-allinone
+    dst: /usr/bin/lanboat-allinone
+    file_info:
+      mode: 0755
+  - src: usr/share/doc/lanboat-allinone
+    dst: /usr/share/doc/lanboat-allinone
+    type: tree

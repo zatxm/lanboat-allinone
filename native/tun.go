@@ -72,6 +72,7 @@ type tunTunnel struct {
 	routes           *tunRouteState
 	refreshEgress    func() error
 	networkEvents    <-chan struct{}
+	underlayChanges  <-chan struct{}
 	networkKey       string
 	dnsOwner         string
 	monitor          func()
@@ -156,10 +157,21 @@ func (t *tunTunnel) start() {
 		defer t.workers.Done()
 		timer := time.NewTicker(time.Second)
 		defer timer.Stop()
+		underlay := t.underlayChanges
 		for {
 			select {
 			case <-t.ctx.Done():
 				return
+			case _, ok := <-underlay:
+				if !ok {
+					underlay = nil
+					continue
+				}
+				if t.ctx.Err() == nil {
+					t.runtime.network.invalidate()
+					t.runtime.resolver.localNetwork.invalidate()
+					t.runtime.resetNetworkTransports()
+				}
 			case <-t.networkEvents:
 				t.platformMu.Lock()
 				if t.ctx.Err() == nil && t.refreshEgress != nil {

@@ -16,15 +16,18 @@ Run `lanboat-allinone protocols` for the full protocol list. See the [user guide
 
 ## Install
 
-Download the executable for your operating system and architecture from [GitHub Releases](https://github.com/zatxm/lanboat-allinone/releases). Each download is an executable file.
+Download the package for your operating system and architecture from [GitHub Releases](https://github.com/zatxm/lanboat-allinone/releases).
 
-| Operating system | Architecture | File |
-| --- | --- | --- |
-| Windows | amd64, arm64 | `.exe` executable |
-| Linux | amd64, arm64 | Native executable |
-| macOS | Intel amd64, Apple Silicon arm64 | Native executable |
+| Operating system | Package |
+| --- | --- |
+| Ubuntu, Debian, Linux Mint | `.deb` |
+| Fedora, openSUSE | `.rpm` |
+| Arch Linux and derivatives | `.pkg.tar.zst` |
+| Other Linux distributions | `-linux-…tar.gz` |
+| Windows | `-windows-…-setup.exe` |
+| macOS | `-macos-….pkg` |
 
-On Linux and macOS, make the downloaded file executable with `chmod +x filename` before running it. See [Downloading, verifying, and running](docs/releases.md).
+Each platform has amd64 and arm64 packages. See [installation and download verification](docs/releases.md).
 
 To build from source with Go 1.27.4 or later, run these commands from a terminal.
 
@@ -45,12 +48,14 @@ Linux is the primary platform for testing. See [TUN mode](docs/tun.md) for the p
 
 ## Run as a client
 
+These examples use the installed command. On Windows, run `.\lanboat-allinone.exe` from the installation directory.
+
 Copy the [client example](examples/independent-client.json), fill in your server address, port, and password, then check and run the configuration.
 
 ```bash
 cp examples/independent-client.json client.json
-./build/lanboat-allinone check -c client.json
-./build/lanboat-allinone client -c client.json
+lanboat-allinone check -c client.json
+lanboat-allinone client -c client.json
 ```
 
 The example provides SOCKS5 and HTTP proxies on `127.0.0.1:1080`. Set your application’s proxy host to `127.0.0.1` and port to `1080`.
@@ -63,8 +68,8 @@ Copy the [server example](examples/independent-server.json), set the protocol, l
 
 ```bash
 cp examples/independent-server.json server.json
-./build/lanboat-allinone check -c server.json
-./build/lanboat-allinone server -c server.json
+lanboat-allinone check -c server.json
+lanboat-allinone server -c server.json
 ```
 
 The example listens on localhost. To accept remote connections, set `listen` to the server’s address or `0.0.0.0`, allow the corresponding TCP or UDP ports through the firewall, and replace the sample password with a randomly generated password.
