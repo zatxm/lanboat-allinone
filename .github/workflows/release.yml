@@ -147,14 +147,14 @@ jobs:
           mkdir -p build
           go test . -run '^TestIndependentPublicAPI$' -count=1 -timeout=3m
           go test ./internal/nativecmd -count=1 -timeout=3m
-          tests='^(TestIndependentProtocolMatrix|TestMultipleProtocolInbounds|TestShadowsocksCiphers|TestAuthenticationNeverFallsBack|TestVMessIndependentTCPUDP|TestQUICProxyIndependent|TestQUICProxyReplacesSessionExpiredDuringSuspend|TestQUICTransportIndependent|TestXHTTPIndependent|TestMasqueIndependent|TestSSHIndependent|TestSnellIndependentTCPUDP|TestBrookRoundTrip|TestJuicityIndependent|TestNaiveIndependent|TestMieruIndependent|TestTrustTunnelIndependent|TestTrustTunnelQUICReplacesExpiredStreams|TestDNSListenersTCPUDP|TestDNSQUICIndependent|TestDNSQueryOwnership|TestDNSStreamSequentialFrames|TestDNSListenerShutdownCancelsQuery|TestDirectInboundMixedListeners|TestWireGuardNoiseAndReplay|TestUDPLargeDatagrams|TestQUICClockPrecision|TestQUICBBRReceiveBurstLoss)$'
+          tests='^(TestIndependentProtocolMatrix|TestMultipleProtocolInbounds|TestShadowsocksCiphers|TestAuthenticationNeverFallsBack|TestVMessIndependentTCPUDP|TestQUICProxyIndependent|TestQUICProxyReplacesSessionExpiredDuringSuspend|TestQUICReassemblesReorderedReceiveWindow|TestQUICReassemblyOverlapsAndPartialReads|TestHysteria2HTTPSDownloadWhileReaderPaused|TestQUICTransportIndependent|TestXHTTPIndependent|TestMasqueIndependent|TestSSHIndependent|TestSnellIndependentTCPUDP|TestBrookRoundTrip|TestJuicityIndependent|TestNaiveIndependent|TestMieruIndependent|TestTrustTunnelIndependent|TestTrustTunnelQUICReplacesExpiredStreams|TestDNSListenersTCPUDP|TestDNSQUICIndependent|TestDNSQueryOwnership|TestDNSStreamSequentialFrames|TestDNSListenerShutdownCancelsQuery|TestDirectInboundMixedListeners|TestWireGuardNoiseAndReplay|TestUDPLargeDatagrams|TestQUICClockPrecision|TestQUICBBRReceiveBurstLoss)$'
           go test ./native -run "$tests" -count=1 -timeout=8m -json | tee build/native-tests.jsonl
           python - <<'PY'
           import json
           from pathlib import Path
           events = [json.loads(line) for line in Path('build/native-tests.jsonl').read_text().splitlines()]
           assert not any(e['Action'] in ('fail', 'skip') for e in events)
-          assert len({e['Test'] for e in events if e['Action'] == 'pass' and '/' not in e.get('Test', '') and 'Test' in e}) == 28
+          assert len({e['Test'] for e in events if e['Action'] == 'pass' and '/' not in e.get('Test', '') and 'Test' in e}) == 31
           PY
       - name: QUIC clock and transfer stability without retries
         run: |

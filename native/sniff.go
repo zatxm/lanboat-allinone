@@ -287,6 +287,7 @@ func sniffQUICInfo(b []byte) (string, string, bool, bool) {
 		return "", "", false, false
 	}
 	var crypto quicBuffer
+	defer crypto.clear()
 	var dcid []byte
 	var key *quicKey
 	version := binary.BigEndian.Uint32(b[1:5])
@@ -372,7 +373,7 @@ func sniffQUICInfo(b []byte) (string, string, bool, bool) {
 		}
 		b = bytes.TrimLeft(b[h.end:], "\x00")
 	}
-	hello, more := sniffQUICHello(crypto)
+	hello, more := sniffQUICHello(&crypto)
 	if hello == nil {
 		return "", "", false, more
 	}

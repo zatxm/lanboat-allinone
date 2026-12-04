@@ -140,19 +140,17 @@ func (c *quicConn) handleFrames(level int, pn uint64, data []byte) error {
 			if err := buffer.put(offset, body); err != nil {
 				return err
 			}
-			for len(buffer.parts) > 0 && buffer.parts[0].offset == buffer.position {
-				part := buffer.parts[0]
-				buffer.parts[0] = quicPiece{}
-				buffer.parts = buffer.parts[1:]
-				buffer.position += uint64(len(part.data))
-				encryption := tls.QUICEncryptionLevelInitial
-				if level == 1 {
-					encryption = tls.QUICEncryptionLevelHandshake
-				}
-				if level == 2 {
-					encryption = tls.QUICEncryptionLevelApplication
-				}
-				if err := c.tls.HandleData(encryption, part.data); err != nil {
+			encryption := tls.QUICEncryptionLevelInitial
+			if level == 1 {
+				encryption = tls.QUICEncryptionLevelHandshake
+			}
+			if level == 2 {
+				encryption = tls.QUICEncryptionLevelApplication
+			}
+			for data := buffer.peek(quicReceivePageSize); len(data) > 0; data = buffer.peek(quicReceivePageSize) {
+				err := c.tls.HandleData(encryption, data)
+				buffer.advance(len(data))
+				if err != nil {
 					return err
 				}
 				if err := c.tlsEvents(); err != nil {
@@ -229,7 +227,7 @@ func (c *quicConn) handleFrames(level int, pn uint64, data []byte) error {
 			if cancel := s.peerCancel.Load(); cancel != nil {
 				(*cancel)()
 			}
-			s.buffer.parts = nil
+			s.buffer.clear()
 			s.discardReceived()
 			s.stopped = true
 			s.mu.Unlock()

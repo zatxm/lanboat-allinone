@@ -44,43 +44,29 @@ type quicHelloTraits struct {
 	legacyVersionProbe                    bool
 }
 
-func sniffQUICHello(crypto quicBuffer) ([]byte, bool) {
-	var prefix [4]byte
-	end := 0
-	for _, part := range crypto.parts {
-		if part.offset != uint64(end) {
-			break
-		}
-		if end < 4 {
-			copy(prefix[end:], part.data)
-		}
-		end += len(part.data)
-	}
-	if end == 0 {
+func sniffQUICHello(crypto *quicBuffer) ([]byte, bool) {
+	prefix := crypto.peek(4)
+	if len(prefix) == 0 {
 		return nil, true
 	}
 	if prefix[0] != 1 {
 		return nil, false
 	}
-	if end < 4 {
+	if len(prefix) < 4 {
 		return nil, true
 	}
 	want := 4 + (int(prefix[1])<<16 | int(prefix[2])<<8 | int(prefix[3]))
 	if want > sniffLimit {
 		return nil, false
 	}
-	if end < want {
+	if data := crypto.peek(want); len(data) == want {
+		return data, false
+	} else if len(data) < quicReceivePageSize || len(crypto.ahead) < (want-1)/quicReceivePageSize {
 		return nil, true
 	}
-	if len(crypto.parts[0].data) >= want {
-		return crypto.parts[0].data[:want], false
-	}
 	hello := make([]byte, want)
-	for _, part := range crypto.parts {
-		if part.offset >= uint64(want) {
-			break
-		}
-		copy(hello[int(part.offset):], part.data)
+	if crypto.read(hello) != want {
+		return nil, true
 	}
 	return hello, false
 }

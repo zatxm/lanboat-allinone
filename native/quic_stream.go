@@ -1,54 +1,16 @@
 package native
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
 )
-
-type quicPiece struct {
-	offset uint64
-	data   []byte
-	// chunk is the pooled backing array of data, when it has one.
-	chunk *[quicChunkSize]byte
-}
-
-// A piece that keeps growing moves into a pooled chunk, so a reader that keeps
-// up reuses memory instead of regrowing a fresh slice for every burst. Short
-// one-off data stays in an exact allocation.
-const quicChunkSize = 32 << 10
-
-var quicChunks = sync.Pool{New: func() any { return new([quicChunkSize]byte) }}
-
-func (p *quicPiece) release() {
-	if p.chunk != nil {
-		quicChunks.Put(p.chunk)
-		p.chunk = nil
-	}
-}
-
-func (p *quicPiece) append(data []byte) {
-	if len(p.data)+len(data) > cap(p.data) && len(p.data)+len(data) <= quicChunkSize {
-		if p.chunk == nil {
-			p.chunk = quicChunks.Get().(*[quicChunkSize]byte)
-		}
-		// Reclaim the already-read prefix of the chunk.
-		p.data = p.chunk[:copy(p.chunk[:], p.data)]
-	}
-	grown := len(p.data)+len(data) > cap(p.data)
-	p.data = append(p.data, data...)
-	if grown {
-		p.release()
-	}
-}
 
 type quicStreamStopError struct{ code uint64 }
 
@@ -67,92 +29,6 @@ func (s *quicStream) finishUni() error {
 	return err
 }
 
-type quicBuffer struct {
-	position uint64
-	parts    []quicPiece
-}
-
-func (b *quicBuffer) put(offset uint64, data []byte) error {
-	end := offset + uint64(len(data))
-	if end < offset || end >= 1<<62 {
-		return errors.New("QUIC stream offset overflow")
-	}
-	if end <= b.position {
-		return nil
-	}
-	if offset < b.position {
-		data = data[b.position-offset:]
-		offset = b.position
-	}
-	// Coalesce ordered arrivals in bounded chunks; large configured windows
-	// must not turn every packet into a retained reassembly fragment.
-	if len(b.parts) > 0 {
-		p := &b.parts[len(b.parts)-1]
-		if p.offset+uint64(len(p.data)) == offset && len(p.data)+len(data) <= 256<<10 {
-			p.append(data)
-			return nil
-		}
-	}
-	cursor := offset
-	var pending []quicPiece
-	for _, part := range b.parts {
-		stop := part.offset + uint64(len(part.data))
-		if stop <= cursor {
-			continue
-		}
-		if part.offset >= end {
-			break
-		}
-		if cursor < part.offset {
-			n := min(part.offset, end)
-			pending = append(pending, quicPiece{offset: cursor, data: append([]byte{}, data[cursor-offset:n-offset]...)})
-			cursor = n
-		}
-		overlapEnd := min(stop, end)
-		if cursor < overlapEnd {
-			if !bytes.Equal(data[cursor-offset:overlapEnd-offset], part.data[cursor-part.offset:overlapEnd-part.offset]) {
-				return errors.New("inconsistent overlapping QUIC data")
-			}
-			cursor = overlapEnd
-		}
-	}
-	if cursor < end {
-		pending = append(pending, quicPiece{offset: cursor, data: append([]byte{}, data[cursor-offset:]...)})
-	}
-	b.parts = append(b.parts, pending...)
-	if len(b.parts) > 512 {
-		return errors.New("QUIC reassembly fragment limit")
-	}
-	slices.SortFunc(b.parts, func(a, c quicPiece) int {
-		if a.offset < c.offset {
-			return -1
-		}
-		if a.offset > c.offset {
-			return 1
-		}
-		return 0
-	})
-	return nil
-}
-func (b *quicBuffer) read(dst []byte) int {
-	n := 0
-	for len(b.parts) > 0 && b.parts[0].offset == b.position && len(dst) > 0 {
-		part := &b.parts[0]
-		k := copy(dst, part.data)
-		n += k
-		dst = dst[k:]
-		b.position += uint64(k)
-		part.offset += uint64(k)
-		part.data = part.data[k:]
-		if len(part.data) == 0 {
-			part.release()
-			copy(b.parts, b.parts[1:])
-			b.parts[len(b.parts)-1] = quicPiece{}
-			b.parts = b.parts[:len(b.parts)-1]
-		}
-	}
-	return n
-}
 func signalQUIC(ch chan struct{}) {
 	select {
 	case ch <- struct{}{}:

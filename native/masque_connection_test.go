@@ -223,14 +223,15 @@ func TestQUICReceiveLargeWindow(t *testing.T) {
 		}
 		offset = end
 	}
-	if len(buffer.parts) > 16 {
-		t.Fatal("one allocation retained per packet", len(buffer.parts))
+	pages := (len(want) + quicReceivePageSize - 1) / quicReceivePageSize
+	if buffer.front == nil || len(buffer.ahead) != pages-1 {
+		t.Fatalf("buffer does not use one allocation per page: %d ahead of the reader", len(buffer.ahead))
 	}
 	got := make([]byte, len(want))
 	if n := buffer.read(got); n != len(want) || !bytes.Equal(got, want) {
 		t.Fatal(n)
 	}
-	if len(buffer.parts) != 0 {
+	if buffer.front != nil || len(buffer.ahead) != 0 {
 		t.Fatal("buffer retained after consumption")
 	}
 }

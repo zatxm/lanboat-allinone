@@ -307,6 +307,7 @@ func (c *quicConn) dropSpace(level int) {
 	s.queue = nil
 	s.write = nil
 	s.read = nil
+	s.crypto.clear()
 	s.ack = false
 	c.probes[level] = 0
 }
@@ -333,6 +334,9 @@ func (c *quicConn) run() {
 		}
 		c.cancel()
 		_ = c.tls.Close()
+		for i := range c.spaces {
+			c.spaces[i].crypto.clear()
+		}
 		if c.cleanup != nil {
 			c.cleanup()
 		}
@@ -557,7 +561,7 @@ func (c *quicConn) serviceOperations() {
 				s.writeErr = net.ErrClosed
 				s.mu.Lock()
 				s.readErr = net.ErrClosed
-				s.buffer.parts = nil
+				s.buffer.clear()
 				s.mu.Unlock()
 				signalQUIC(s.readWake)
 				if !s.sendFin && !(s.id&2 != 0 && (s.id&1 == 0) == c.server) {

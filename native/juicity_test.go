@@ -64,7 +64,7 @@ func logJuicityFailure(t *testing.T, runtimes ...*Runtime) {
 		}
 		for id, stream := range conn.streams {
 			stream.mu.Lock()
-			t.Logf("QUIC stream server=%v id=%d sendOffset=%d sendLimit=%d readOffset=%d highest=%d readLimit=%d holes=%d final=%v", conn.server, id, stream.sendOffset, stream.sendLimit, stream.buffer.position, stream.highest, stream.readLimit, len(stream.buffer.parts), stream.finalKnown)
+			t.Logf("QUIC stream server=%v id=%d sendOffset=%d sendLimit=%d readOffset=%d highest=%d readLimit=%d pagesAhead=%d final=%v", conn.server, id, stream.sendOffset, stream.sendLimit, stream.buffer.position, stream.highest, stream.readLimit, len(stream.buffer.ahead), stream.finalKnown)
 			stream.mu.Unlock()
 		}
 	}
