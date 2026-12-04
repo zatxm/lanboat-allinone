@@ -23,7 +23,7 @@ TUN模式接管系统IP流量，适合不能单独设置SOCKS5/HTTP代理的应�
 
 ## Windows
 
-以管理员身份运行。Windows安装包已将对应架构的、带官方签名的`wintun.dll`放在可执行文件旁。从源码构建时，可从[Wintun官网](https://www.wintun.net/)下载驱动并放到同一目录。
+在 [Wintun 官网](https://www.wintun.net/)下载驱动。从压缩包中取出与可执行文件架构匹配的`wintun/bin/amd64/wintun.dll`或`wintun/bin/arm64/wintun.dll`，放在`.exe`旁边，再以管理员身份运行。普通本地代理可以直接运行。
 
 ## macOS
 

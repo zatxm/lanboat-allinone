@@ -14,20 +14,20 @@ Lanboat All-in-One is a lightweight networking tool that provides proxy client a
 
 Run `lanboat-allinone protocols` for the full protocol list. See the [user guide](docs/README.md) and [example configurations](examples) to get started.
 
-## Install
+## Download and run
 
-Download the package for your operating system and architecture from [GitHub Releases](https://github.com/zatxm/lanboat-allinone/releases).
+Download the file for your operating system and architecture from [GitHub Releases](https://github.com/zatxm/lanboat-allinone/releases).
 
-| Operating system | Package |
+| Operating system | File |
 | --- | --- |
 | Ubuntu, Debian, Linux Mint | `.deb` |
 | Fedora, openSUSE | `.rpm` |
 | Arch Linux and derivatives | `.pkg.tar.zst` |
 | Other Linux distributions | `-linux-…tar.gz` |
-| Windows | `-windows-…-setup.exe` |
+| Windows | `-windows-amd64.exe` or `-windows-arm64.exe`, ready to run |
 | macOS | `-macos-….pkg` |
 
-Each platform has amd64 and arm64 packages. See [installation and download verification](docs/releases.md).
+Each platform supports amd64 and arm64. See the [download and verification guide](docs/releases.md).
 
 To build from source with Go 1.27.4 or later, run these commands from a terminal.
 
@@ -48,7 +48,7 @@ Linux is the primary platform for testing. See [TUN mode](docs/tun.md) for the p
 
 ## Run as a client
 
-These examples use the installed command. On Windows, run `.\lanboat-allinone.exe` from the installation directory.
+On Windows, open PowerShell in the download folder and replace the command in each example with the downloaded filename, such as `.\lanboat-allinone-<version>-windows-amd64.exe`.
 
 Copy the [client example](examples/independent-client.json), fill in your server address, port, and password, then check and run the configuration.
 

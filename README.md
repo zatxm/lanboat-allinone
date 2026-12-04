@@ -14,20 +14,20 @@
 
 完整协议列表可运行`lanboat-allinone protocols`查看。常用配置见[使用文档](docs/README.md)和[配置示例](examples)。
 
-## 安装
+## 下载与运行
 
-从[GitHub Releases](https://github.com/zatxm/lanboat-allinone/releases)下载与你的系统和架构匹配的安装包。
+从[GitHub Releases](https://github.com/zatxm/lanboat-allinone/releases)下载与你的系统和架构匹配的文件。
 
-| 系统 | 安装包 |
+| 系统 | 文件 |
 | --- | --- |
 | Ubuntu、Debian、Linux Mint | `.deb` |
 | Fedora、openSUSE | `.rpm` |
 | Arch Linux及衍生版 | `.pkg.tar.zst` |
 | 其他Linux发行版 | `-linux-…tar.gz` |
-| Windows | `-windows-…-setup.exe` |
+| Windows | `-windows-amd64.exe`或`-windows-arm64.exe`，下载后直接运行 |
 | macOS | `-macos-….pkg` |
 
-各平台提供amd64和arm64版本。安装和校验方法见[下载与运行](docs/releases.md)。
+各平台提供amd64和arm64版本。运行和校验方法见[下载与运行](docs/releases.md)。
 
 也可使用Go1.27.4或更新版本从源码构建：
 
@@ -48,7 +48,7 @@ Linux是当前主要验证平台。Windows和macOS的TUN权限、驱动及系统
 
 ## 作为客户端
 
-以下示例使用安装后的命令。Windows请在安装目录运行`.\lanboat-allinone.exe`。
+Windows 请在 PowerShell 中进入下载目录，将示例中的命令替换为实际文件名，例如`.\lanboat-allinone-<版本>-windows-amd64.exe`。
 
 复制[客户端示例](examples/independent-client.json)，填写自己的服务器地址、端口和密码：
 

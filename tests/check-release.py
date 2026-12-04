@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the installed command and exercise local client/server proxy traffic."""
+"""Check the release executable and exercise local client/server proxy traffic."""
 import importlib.util
 import hashlib
 import json

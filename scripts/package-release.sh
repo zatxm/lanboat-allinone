@@ -22,12 +22,15 @@ name=lanboat-allinone
 case "$target" in
   linux) binary="$stage/root/usr/bin/$name"; docs="$stage/root/usr/share/doc/$name" ;;
   darwin) binary="$stage/root/usr/local/bin/$name"; docs="$stage/root/usr/local/share/doc/$name" ;;
-  windows) binary="$stage/$name.exe"; docs="$stage/doc" ;;
+  windows) binary="$stage/$name.exe" ;;
   *) echo "Unsupported operating system: $target" >&2; exit 2 ;;
 esac
 
-mkdir -p "$(dirname "$binary")" "$docs"
-install -m644 LICENSE README.md README.en.md examples/independent-{client,server,tun}.json "$docs"
+mkdir -p "$(dirname "$binary")"
+if [[ "$target" != windows ]]; then
+  mkdir -p "$docs"
+  install -m644 LICENSE README.md README.en.md examples/independent-{client,server,tun}.json "$docs"
+fi
 GOWORK=off CGO_ENABLED=0 GOOS="$target" GOARCH="$arch" go build -mod=readonly \
   -trimpath -buildvcs=false -ldflags "-s -w -buildid= -X github.com/zatxm/lanboat-allinone/v26/internal/nativecmd.version=$version" \
   -o "$binary" ./cmd/lanboat-allinone
@@ -58,12 +61,7 @@ EOF
     tar --owner=0 --group=0 -czf "$out/$portable.tar.gz" -C "$stage" "$portable"
     ;;
   windows)
-    curl -fsSL --retry 3 https://www.wintun.net/builds/wintun-0.14.1.zip -o "$stage/wintun.zip"
-    echo "07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51  $stage/wintun.zip" | sha256sum -c -
-    unzip -p "$stage/wintun.zip" "wintun/bin/$arch/wintun.dll" > "$stage/wintun.dll"
-    unzip -p "$stage/wintun.zip" wintun/LICENSE.txt > "$docs/Wintun-LICENSE.txt"
-    makensis -NOCD -V2 "-DVERSION=$version" "-DPAYLOAD=$stage" \
-      "-DOUTPUT=$out/$name-$version-windows-$arch-setup.exe" packaging/windows/setup.nsi
+    mv "$binary" "$out/$name-$version-windows-$arch.exe"
     ;;
   darwin)
     codesign --force --sign - "$binary"

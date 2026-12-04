@@ -1,4 +1,4 @@
-name: Release installers
+name: Release binaries and installers
 
 on:
   release:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Version tag to use for installer verification (vX.Y.Z)
+        description: Version tag to use for release verification (vX.Y.Z)
         type: string
         required: true
 
@@ -18,42 +18,12 @@ env:
   RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name }}
 
 concurrency:
-  group: installers-${{ github.event_name }}-${{ inputs.tag || github.event.release.tag_name }}
+  group: release-${{ github.event_name }}-${{ inputs.tag || github.event.release.tag_name }}
   cancel-in-progress: false
 
 jobs:
-  windows-installer:
-    name: Build Windows installer/${{ matrix.arch }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [amd64, arm64]
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - name: Install NSIS
-        run: sudo apt-get update -qq && sudo apt-get install -y nsis
-      - name: Build installer
-        env:
-          ARCH: ${{ matrix.arch }}
-        run: |
-          [[ "$RELEASE_TAG" == v* ]]
-          bash scripts/package-release.sh windows "$ARCH" "${RELEASE_TAG#v}" build/setup
-      - uses: actions/upload-artifact@v7
-        with:
-          name: setup-windows-${{ matrix.arch }}
-          path: build/setup/*.exe
-          if-no-files-found: error
-
   verify:
     name: Package and test ${{ matrix.goos == 'darwin' && 'macOS' || matrix.goos }}/${{ matrix.goarch }}
-    needs: windows-installer
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -96,51 +66,35 @@ jobs:
           echo "$NFPM_SHA  nfpm.tar.gz" | sha256sum -c -
           tar -xzf nfpm.tar.gz nfpm
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      - name: Build Linux or macOS installers
-        if: matrix.goos != 'windows'
-        run: bash scripts/package-release.sh "$TARGET_OS" "$ARCH" "$LANBOAT_VERSION" build/installers
-      - uses: actions/download-artifact@v8
-        if: matrix.goos == 'windows'
-        with:
-          name: setup-windows-${{ matrix.goarch }}
-          path: build/installers
+      - name: Build release files
+        run: bash scripts/package-release.sh "$TARGET_OS" "$ARCH" "$LANBOAT_VERSION" build/release
       - name: Test the Linux installers
         if: matrix.goos == 'linux'
-        run: bash scripts/test-linux-installers.sh "$ARCH" "$LANBOAT_VERSION" build/installers
+        run: bash scripts/test-linux-installers.sh "$ARCH" "$LANBOAT_VERSION" build/release
       - name: Install and run the macOS package
         if: matrix.goos == 'darwin'
         run: |
           if [[ $ARCH == amd64 ]]; then machine=x86_64; else machine=arm64; fi
           [[ $(uname -m) == "$machine" ]]
-          sudo installer -pkg "build/installers/lanboat-allinone-$LANBOAT_VERSION-macos-$ARCH.pkg" -target /
+          sudo installer -pkg "build/release/lanboat-allinone-$LANBOAT_VERSION-macos-$ARCH.pkg" -target /
           installed=/usr/local/bin/lanboat-allinone
           test "$(lipo -archs "$installed")" = "$machine"
           codesign --verify --strict "$installed"
           test -s /usr/local/share/doc/lanboat-allinone/independent-client.json
           python tests/check-release.py "$installed" "$LANBOAT_VERSION"
-      - name: Install, run, and uninstall the Windows package
+      - name: Run the Windows executable
         if: matrix.goos == 'windows'
         shell: pwsh
         run: |
           $target = if ($env:ARCH -eq 'arm64') { 'Arm64' } else { 'X64' }
           if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString() -ne $target) { throw 'Wrong runner architecture' }
-          $setup = (Resolve-Path "build/installers/lanboat-allinone-$env:LANBOAT_VERSION-windows-$env:ARCH-setup.exe").Path
-          $installed = Join-Path $env:RUNNER_TEMP 'Lanboat All-in-One test'
-          $p = Start-Process $setup -ArgumentList "/S /D=$installed" -Wait -PassThru
-          if ($p.ExitCode) { throw "Installer failed ($($p.ExitCode))" }
-          $binary = Join-Path $installed 'lanboat-allinone.exe'
+          $binary = (Resolve-Path "build/release/lanboat-allinone-$env:LANBOAT_VERSION-windows-${env:ARCH}.exe").Path
           $machine = if ($env:ARCH -eq 'arm64') { 0xAA64 } else { 0x8664 }
-          foreach ($file in @($binary, (Join-Path $installed 'wintun.dll'))) {
-            $bytes = [IO.File]::ReadAllBytes($file)
-            $pe = [BitConverter]::ToInt32($bytes, 0x3C)
-            if ([BitConverter]::ToUInt16($bytes, $pe + 4) -ne $machine) { throw "Wrong architecture for $file" }
-          }
-          if (!(Test-Path "$installed/lanboat-allinone-doc/independent-client.json")) { throw 'Missing example configuration' }
+          $bytes = [IO.File]::ReadAllBytes($binary)
+          $pe = [BitConverter]::ToInt32($bytes, 0x3C)
+          if ([BitConverter]::ToUInt32($bytes, $pe) -ne 0x4550 -or [BitConverter]::ToUInt16($bytes, $pe + 4) -ne $machine) { throw 'Wrong Windows executable type or architecture' }
           python tests/check-release.py "$binary" "$env:LANBOAT_VERSION"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Set-Content "$installed/test-config.json" '{}'
-          $p = Start-Process "$installed/Uninstall-Lanboat-Allinone.exe" -ArgumentList "/S _?=$installed" -Wait -PassThru
-          if ($p.ExitCode -or (Test-Path $binary) -or !(Test-Path "$installed/test-config.json")) { throw 'Uninstall or configuration retention failed' }
       - name: Native API, protocols, DNS and multiple listeners
         run: |
           set -euo pipefail
@@ -168,15 +122,15 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: installers-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: build/installers/
+          name: release-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: build/release/
           if-no-files-found: error
 
   tun:
     uses: ./.github/workflows/tun-platforms.yml
 
   publish:
-    name: Upload release installers
+    name: Upload release files
     if: github.event_name == 'release'
     needs: [verify, tun]
     runs-on: ubuntu-24.04
@@ -185,10 +139,10 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          pattern: installers-*
+          pattern: release-*
           path: dist
           merge-multiple: true
-      - name: Attach tested installers and checksums
+      - name: Attach tested files and checksums
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -204,7 +158,7 @@ jobs:
               "lanboat-allinone-$version-1.$machine.rpm"
               "lanboat-allinone-$version-1-$machine.pkg.tar.zst"
               "lanboat-allinone-$version-linux-$arch.tar.gz"
-              "lanboat-allinone-$version-windows-$arch-setup.exe"
+              "lanboat-allinone-$version-windows-$arch.exe"
               "lanboat-allinone-$version-macos-$arch.pkg"
             )
           done
